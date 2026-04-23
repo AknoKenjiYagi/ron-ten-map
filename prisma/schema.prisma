@@ -1,0 +1,476 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum SourceKind {
+  NEWS
+  X_POST
+  MANUAL
+  RSS
+}
+
+enum ImportStatus {
+  PENDING
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+
+enum CommentStatus {
+  VISIBLE
+  FLAGGED
+  HIDDEN
+}
+
+enum UserRole {
+  USER
+  ADMIN
+}
+
+model User {
+  id             String           @id @default(cuid())
+  name           String?
+  email          String?          @unique
+  image          String?
+  xHandle        String?
+  role           UserRole         @default(USER)
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  preferences    UserPreference[]
+  comments       Comment[]
+  bookmarks      Bookmark[]
+  viewHistories  ViewHistory[]
+  importJobs     ImportJob[]
+}
+
+model UserPreference {
+  id        String   @id @default(cuid())
+  userId    String
+  category  String
+  weight    Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, category])
+}
+
+model Topic {
+  id          String   @id @default(cuid())
+  slug        String   @unique
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  issues      Issue[]
+}
+
+model Issue {
+  id                String          @id @default(cuid())
+  topicId           String?
+  slug              String          @unique
+  title             String
+  summary           String
+  backgroundSummary String
+  tags              String[]
+  controversyScore  Int             @default(0)
+  keyQuestions      String[]
+  riskFlags         String[]
+  confidence        Float           @default(0.5)
+  sourceCount       Int             @default(0)
+  commentCount      Int             @default(0)
+  sharePotential    Int             @default(0)
+  lastActivityAt    DateTime        @default(now())
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  topic             Topic?          @relation(fields: [topicId], references: [id], onDelete: SetNull)
+  issueSources      IssueSource[]
+  stances           Stance[]
+  interestAngles    InterestAngle[]
+  comments          Comment[]
+  bookmarks         Bookmark[]
+  viewHistories     ViewHistory[]
+  importJobs        ImportJob[]
+}
+
+model SourceItem {
+  id          String        @id @default(cuid())
+  kind        SourceKind
+  title       String?
+  url         String        @unique
+  publisher   String?
+  author      String?
+  excerpt     String
+  content     String?
+  sourceDate  DateTime?
+  tags        String[]
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  issueLinks  IssueSource[]
+}
+
+model IssueSource {
+  id           String     @id @default(cuid())
+  issueId      String
+  sourceItemId String
+  note         String?
+  createdAt    DateTime   @default(now())
+  issue        Issue      @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  sourceItem   SourceItem @relation(fields: [sourceItemId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, sourceItemId])
+}
+
+model Stance {
+  id                      String   @id @default(cuid())
+  issueId                 String
+  name                    String
+  summary                 String
+  direction               String
+  arguments               String[]
+  representativeSourceIds String[]
+  interestScore           Int
+  relatedTags             String[]
+  createdAt               DateTime @default(now())
+  updatedAt               DateTime @updatedAt
+  counterStanceIds        String[]
+  issue                   Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  votes                   StanceVote[]
+}
+
+model InterestAngle {
+  id        String   @id @default(cuid())
+  issueId   String
+  name      String
+  score     Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+}
+
+model Comment {
+  id               String        @id @default(cuid())
+  issueId          String
+  userId           String
+  anonymousHandle  String
+  content          String
+  status           CommentStatus @default(VISIBLE)
+  moderationReason String?
+  reportCount      Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+  issue            Issue         @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user             User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  replies          DebateReply[]
+}
+
+model Bookmark {
+  id        String   @id @default(cuid())
+  userId    String
+  issueId   String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issue     Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, issueId])
+}
+
+model ViewHistory {
+  id         String   @id @default(cuid())
+  userId     String
+  issueId    String
+  viewedAt   DateTime @default(now())
+  dwellScore Int      @default(1)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  issue      Issue    @relation(fields: [issueId], references: [id], onDelete: Cascade)
+}
+
+model StanceVote {
+  id        String   @id @default(cuid())
+  issueId    String
+  stanceId   String
+  userId     String
+  value      Int
+  createdAt  DateTime @default(now())
+}
+
+model DebateReply {
+  id              String   @id @default(cuid())
+  commentId       String
+  userId          String
+  anonymousHandle String
+  content         String
+  createdAt       DateTime @default(now())
+  comment         Comment  @relation(fields: [commentId], references: [id], onDelete: Cascade)
+}
+
+model IssueMetricSnapshot {
+  id                      String   @id @default(cuid())
+  issueId                 String
+  xPostCount24h           Int
+  newsArticleCount        Int
+  replyThreadCount        Int
+  uniqueAuthors           Int
+  pageViewsOrSearchInterest Int
+  stanceEntropy           Float
+  replyDepth              Float
+  sentimentVariance       Float
+  quoteShareRatio         Float
+  crossStanceReplyCount   Float
+  recencySpike            Float
+  emotionSwing            Float
+  attentionScore          Float
+  debateScore             Float
+  hotIssueScore           Float
+  scoreBreakdown          Json
+  representativeKeywords  String[]
+  generatedQueries        String[]
+  sourceOrigins           String[]
+  updatedAt               DateTime @updatedAt
+}
+
+model IssueDiscoveryLog {
+  id         String   @id @default(cuid())
+  issueId     String?
+  query       String
+  sourceType  String
+  resultCount Int
+  notes       String?
+  createdAt   DateTime @default(now())
+}
+
+model SourceQueryLog {
+  id         String   @id @default(cuid())
+  issueId     String?
+  query       String
+  source      String
+  resultCount Int
+  createdAt   DateTime @default(now())
+}
+
+model ResearchConsent {
+  id        String   @id @default(cuid())
+  userId    String   @unique
+  optedIn   Boolean  @default(false)
+  agreedAt  DateTime?
+  version   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model UserProfileAttribute {
+  id           String   @id @default(cuid())
+  userId       String
+  key          String
+  value        String
+  researchOnly Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model AnswerEvent {
+  id           String   @id @default(cuid())
+  userId       String
+  issueId      String
+  stanceId     String?
+  category     String
+  signalType   String
+  value        Float
+  answeredAt   DateTime
+  researchOnly Boolean  @default(true)
+}
+
+model UserOpinionFingerprint {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  dna           Json
+  topCategories String[]
+  updatedAt     DateTime @updatedAt
+}
+
+model SegmentDefinition {
+  id                String   @id @default(cuid())
+  name              String
+  description       String
+  attributeFilters  Json
+  minimumSampleSize Int
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model SegmentSnapshot {
+  id                 String   @id @default(cuid())
+  segmentId          String
+  segmentName        String
+  sampleSize         Int
+  stanceDistribution Json
+  topCategories      String[]
+  generatedAt        DateTime
+}
+
+model ComparisonInsight {
+  id             String   @id @default(cuid())
+  userId         String
+  label          String
+  userScore      Float
+  benchmarkScore Float
+  delta          Float
+  createdAt      DateTime @default(now())
+}
+
+model ResearchExportJob {
+  id                String   @id @default(cuid())
+  requestedByUserId String
+  scope             String
+  status            String
+  format            String
+  createdAt         DateTime @default(now())
+}
+
+model ImportJob {
+  id             String       @id @default(cuid())
+  userId         String?
+  issueId        String?
+  status         ImportStatus @default(PENDING)
+  sourceUrl      String
+  sourceType     String
+  tags           String[]
+  inputText      String?
+  provider       String
+  resultSummary  String?
+  errorMessage   String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  user           User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  issue          Issue?       @relation(fields: [issueId], references: [id], onDelete: SetNull)
+}
+
+model TopicSeed {
+  id             String   @id @default(cuid())
+  keyword        String
+  sourceType     String
+  seedConfidence Float
+  categoryTags   String[]
+  createdAt      DateTime @default(now())
+}
+
+model CandidateTopic {
+  id              String   @id @default(cuid())
+  query           String
+  normalizedLabel String
+  seedSource      String
+  category        String
+  observedAt      DateTime
+  count1h         Int
+  count24h        Int
+  growthRate      Float
+  trendScore      Float
+  status          String
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+}
+
+model TopicQueryState {
+  id               String   @id @default(cuid())
+  query            String   @unique
+  lastSinceId      String?
+  lastNextToken    String?
+  lastPolledAt     DateTime?
+  dedupeWindowUntil DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model RawPost {
+  id            String   @id @default(cuid())
+  topicId       String
+  externalId    String   @unique
+  conversationId String
+  authorId      String
+  authorHandle  String
+  body          String
+  url           String
+  quotedPostId  String?
+  inReplyToPostId String?
+  createdAt     DateTime
+  likeCount     Int      @default(0)
+  replyCount    Int      @default(0)
+  repostCount   Int      @default(0)
+  quoteCount    Int      @default(0)
+  lang          String?
+  deleted       Boolean  @default(false)
+}
+
+model PostThread {
+  id             String   @id @default(cuid())
+  topicId        String
+  conversationId String   @unique
+  originPostId   String
+  replyCount     Int      @default(0)
+  quoteCount     Int      @default(0)
+  depth          Int      @default(0)
+  lastPostAt     DateTime
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+model ThreadEdge {
+  id         String   @id @default(cuid())
+  threadId   String
+  fromPostId String
+  toPostId   String
+  relation   String
+  createdAt  DateTime @default(now())
+}
+
+model PostAuthorSnapshot {
+  id            String   @id @default(cuid())
+  authorId      String
+  handle        String
+  displayName   String
+  followerCount Int      @default(0)
+  verified      Boolean  @default(false)
+  capturedAt    DateTime
+}
+
+model StanceAssignment {
+  id          String   @id @default(cuid())
+  issueId     String
+  postId      String
+  stanceLabel String
+  confidence  Float
+  reasoning   String?
+  createdAt   DateTime @default(now())
+}
+
+model CollectionRun {
+  id             String   @id @default(cuid())
+  mode           String
+  source         String
+  status         String
+  startedAt      DateTime
+  finishedAt     DateTime?
+  topicsScanned  Int      @default(0)
+  postsCollected Int      @default(0)
+  issuesUpdated  Int      @default(0)
+  notes          String?
+  createdAt      DateTime @default(now())
+}
+
+model BudgetUsageSnapshot {
+  id              String   @id @default(cuid())
+  provider        String
+  mode            String
+  softLimit       Int
+  hardLimit       Int
+  currentUsage    Int
+  remainingBudget Int
+  softLimited     Boolean  @default(false)
+  hardLimited     Boolean  @default(false)
+  capturedAt      DateTime
+}
